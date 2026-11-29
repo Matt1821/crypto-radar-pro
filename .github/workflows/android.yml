@@ -14,16 +14,16 @@ jobs:
 
     steps:
       - name: Descargar repositorio
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Configurar Java
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "17"
 
       - name: Configurar Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
 
       - name: Instalar Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -32,7 +32,7 @@ jobs:
 
       - name: Preparar proyecto
         run: |
-          unzip CRYPTO_RADAR_PRO_ANDROID_PROTOTIPO.zip
+          unzip -o CRYPTO_RADAR_PRO_ANDROID_PROTOTIPO.zip
           ls -la CRYPTO_RADAR_PRO_ANDROID
 
       - name: Instalar Android 35
