@@ -1,10 +1,10 @@
 
+
 package com.cryptoradarpro.app
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -30,6 +30,7 @@ private val greenColor = Color(0xFF00D084)
 private val redColor = Color(0xFFFF5263)
 
 class MainActivity : ComponentActivity() {
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -48,6 +49,7 @@ fun RadarApp() {
 
     var symbol by remember { mutableStateOf("BTCUSDT") }
     var price by remember { mutableStateOf(0.0) }
+
     var direction by remember {
         mutableStateOf<DirectionReport?>(null)
     }
@@ -61,8 +63,12 @@ fun RadarApp() {
     }
 
     LaunchedEffect(Unit) {
-        savedTrades = withContext(Dispatchers.IO) {
-            TradeManager.load(context)
+        try {
+            savedTrades = withContext(Dispatchers.IO) {
+                TradeManager.load(context)
+            }
+        } catch (e: Exception) {
+            savedTrades = emptyList()
         }
     }
 
@@ -75,8 +81,7 @@ fun RadarApp() {
             val result: AnalysisResult =
                 withContext(Dispatchers.IO) {
 
-                    val ticker =
-                        MarketData.getTicker(symbol)
+                    val ticker = MarketData.getTicker(symbol)
 
                     val currentPrice =
                         ticker.getString("lastPrice").toDouble()
@@ -90,12 +95,11 @@ fun RadarApp() {
                     val candles4h =
                         MarketData.getCandles(symbol, "4h", 220)
 
-                    val report =
-                        ETPEngine.analyzeDirection(
-                            candles15 = candles15,
-                            candles1h = candles1h,
-                            candles4h = candles4h
-                        )
+                    val report = ETPEngine.analyzeDirection(
+                        candles15 = candles15,
+                        candles1h = candles1h,
+                        candles4h = candles4h
+                    )
 
                     AnalysisResult(
                         price = currentPrice,
@@ -107,6 +111,7 @@ fun RadarApp() {
             direction = result.direction
 
         } catch (e: Exception) {
+
             errorMessage =
                 e.message ?: "Error consultando Binance"
 
@@ -146,6 +151,7 @@ fun RadarApp() {
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
+
                 listOf(
                     "BTCUSDT",
                     "WLDUSDT",
@@ -180,6 +186,7 @@ fun RadarApp() {
             }
 
             RadarPanel(title = "PRECIO ACTUAL") {
+
                 Text(
                     "$" + "%.6f".format(price),
                     color = Color.White,
@@ -190,8 +197,9 @@ fun RadarApp() {
 
             RadarPanel(title = "MOTOR ETP") {
 
-                val signal =
-                    direction?.direction ?: "ANALIZANDO"
+                val report = direction
+
+                val signal = report?.direction ?: "ANALIZANDO"
 
                 val signalColor = when (signal) {
                     "LONG" -> greenColor
@@ -206,60 +214,64 @@ fun RadarApp() {
                     fontWeight = FontWeight.Bold
                 )
 
-                
-             if (direction != null) {
+                if (report != null) {
 
-                val report = direction!!
+                    RadarMetric(
+                        "Puntuación 15m",
+                        report.score15.toString()
+                    )
 
-                 RadarMetric(
-               "Puntuación 15m",
-        report.score15.toString()
-    )
+                    RadarMetric(
+                        "Puntuación 1h",
+                        report.score1h.toString()
+                    )
 
-    RadarMetric(
-        "Puntuación 1h",
-        report.score1h.toString()
-    )
+                    RadarMetric(
+                        "Puntuación 4h",
+                        report.score4h.toString()
+                    )
 
-    RadarMetric(
-        "Puntuación 4h",
-        report.score4h.toString()
-    )
+                    val entry = report.entry
+                    if (entry != null) {
+                        RadarMetric(
+                            "Entrada",
+                            "%.6f".format(entry)
+                        )
+                    }
 
-    if (report.entry != null) {
-        RadarMetric(
-            "Entrada",
-            "%.6f".format(report.entry)
-        )
-    }
+                    val stop = report.stop
+                    if (stop != null) {
+                        RadarMetric(
+                            "Stop Loss",
+                            "%.6f".format(stop)
+                        )
+                    }
 
-    if (report.stop != null) {
-        RadarMetric(
-            "Stop Loss",
-            "%.6f".format(report.stop)
-        )
-    }
+                    val target = report.target
+                    if (target != null) {
+                        RadarMetric(
+                            "Take Profit",
+                            "%.6f".format(target)
+                        )
+                    }
 
-    if (report.target != null) {
-        RadarMetric(
-            "Take Profit",
-            "%.6f".format(report.target)
-        )
-    }
+                    val atr = report.atr
+                    if (atr != null) {
+                        RadarMetric(
+                            "ATR",
+                            "%.6f".format(atr)
+                        )
+                    }
 
-    if (report.atr != null) {
-        RadarMetric(
-            "ATR",
-            "%.6f".format(report.atr)
-        )
-    }
+                    Text(
+                        text = report.reason,
+                        color = Color.LightGray
+                    )
+                }
+            }
 
-    Text(
-        text = report.reason,
-        color = Color.LightGray
-    )
-}
- {
+            RadarPanel(title = "OPERACIONES GUARDADAS") {
+
                 Text(
                     "Operaciones guardadas: ${savedTrades.size}",
                     color = Color.White
@@ -267,7 +279,9 @@ fun RadarApp() {
             }
 
             Button(
-                onClick = { refreshKey++ },
+                onClick = {
+                    refreshKey++
+                },
                 modifier = Modifier.fillMaxWidth(),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = cyanColor,
@@ -291,16 +305,19 @@ private fun RadarPanel(
     title: String,
     content: @Composable ColumnScope.() -> Unit
 ) {
+
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
             containerColor = panelColor
         )
     ) {
+
         Column(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+
             Text(
                 title,
                 color = cyanColor,
@@ -317,11 +334,17 @@ private fun RadarMetric(
     label: String,
     value: String
 ) {
+
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Text(label, color = Color.LightGray)
+
+        Text(
+            label,
+            color = Color.LightGray
+        )
+
         Text(
             value,
             color = Color.White,
