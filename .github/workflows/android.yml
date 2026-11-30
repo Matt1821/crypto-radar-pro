@@ -73,7 +73,7 @@ jobs:
 
           ls -la "$PROJECT_DIR"   
           
-       - name: Reemplazar código de la aplicación
+      - name: Reemplazar código de la aplicación
         run: |
           SOURCE="$GITHUB_WORKSPACE/MainActivity.kt"
           TARGET="$PROJECT_DIR/app/src/main/java/com/cryptoradarpro/app/MainActivity.kt"
