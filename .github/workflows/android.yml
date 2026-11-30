@@ -28,7 +28,7 @@ jobs:
           SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | head -n 1)
 
           if [ -z "$SDKMANAGER" ]; then
-            echo "No se encontró sdkmanager"
+            echo "ERROR: No se encontró sdkmanager"
             exit 1
           fi
 
@@ -51,7 +51,7 @@ jobs:
           APP_FILE=$(find extracted -type f -path '*/app/build.gradle.kts' | head -n 1)
 
           if [ -z "$APP_FILE" ]; then
-            echo "No se encontró el proyecto Android"
+            echo "ERROR: No se encontró el proyecto Android"
             exit 1
           fi
 
@@ -60,6 +60,7 @@ jobs:
           for NAME in build.gradle.kts settings.gradle.kts gradle.properties; do
             if [ ! -f "$PROJECT_DIR/$NAME" ]; then
               FOUND=$(find "$PROJECT_DIR" -maxdepth 1 -type f -name ".trashed-*-$NAME" | head -n 1)
+
               if [ -n "$FOUND" ]; then
                 mv "$FOUND" "$PROJECT_DIR/$NAME"
               fi
@@ -68,37 +69,48 @@ jobs:
 
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
+          echo "Proyecto encontrado:"
           ls -la "$PROJECT_DIR"
 
-      - name: Incorporar todos los archivos Kotlin
+      - name: Copiar y verificar archivos Kotlin
         run: |
           TARGET="$PROJECT_DIR/app/src/main/java/com/cryptoradarpro/app"
 
           mkdir -p "$TARGET"
 
-          COUNT=0
+          echo "BUSCANDO ARCHIVOS EN LA RAIZ"
+
+          find "$GITHUB_WORKSPACE" -maxdepth 1 -type f -name "*.kt" -print
 
           for SOURCE in "$GITHUB_WORKSPACE"/*.kt; do
             if [ -f "$SOURCE" ]; then
               cp "$SOURCE" "$TARGET/"
-              echo "Copiado: $(basename "$SOURCE")"
-              COUNT=$((COUNT + 1))
+              echo "COPIADO: $(basename "$SOURCE")"
             fi
           done
 
-          if [ "$COUNT" -eq 0 ]; then
-            echo "ERROR: No se encontraron archivos Kotlin en la raíz"
+          echo "ARCHIVOS EN DESTINO"
+          ls -la "$TARGET"
+
+          if [ ! -f "$TARGET/Models.kt" ]; then
+            echo "ERROR: No se encontró Models.kt"
             exit 1
           fi
 
-          echo "Total de archivos Kotlin incorporados: $COUNT"
+          echo "VERIFICANDO CLASES"
+          grep -nE "data class (DirectionReport|SavedTrade)" "$TARGET/Models.kt"
 
-          echo "Archivos en destino:"
-          ls -la "$TARGET"
+          if ! grep -q "data class DirectionReport" "$TARGET/Models.kt"; then
+            echo "ERROR: Falta DirectionReport"
+            exit 1
+          fi
 
-      - name: Instalar Android 35
-        run: |
-          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+          if ! grep -q "data class SavedTrade" "$TARGET/Models.kt"; then
+            echo "ERROR: Falta SavedTrade"
+            exit 1
+          fi
+
+          echo "VERIFICACION COMPLETADA"
 
       - name: Compilar APK
         run: |
