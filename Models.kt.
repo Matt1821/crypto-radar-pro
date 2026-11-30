@@ -65,3 +65,4 @@ data class SavedTrade(
     val closedAt: Long? = null,
     val lastCheckedAt: Long
 )
+
