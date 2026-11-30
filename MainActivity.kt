@@ -206,47 +206,60 @@ fun RadarApp() {
                     fontWeight = FontWeight.Bold
                 )
 
-                direction?.let { report ->
+                
+             if (direction != null) {
 
-                    RadarMetric(
-                        "Puntuación 15m",
-                        report.score15.toString()
-                    )
+                val report = direction!!
 
-                    RadarMetric(
-                        "Puntuación 1h",
-                        report.score1h.toString()
-                    )
+                 RadarMetric(
+               "Puntuación 15m",
+        report.score15.toString()
+    )
 
-                    RadarMetric(
-                        "Puntuación 4h",
-                        report.score4h.toString()
-                    )
+    RadarMetric(
+        "Puntuación 1h",
+        report.score1h.toString()
+    )
 
-                    report.entry?.let {
-                        RadarMetric("Entrada", "%.6f".format(it))
-                    }
+    RadarMetric(
+        "Puntuación 4h",
+        report.score4h.toString()
+    )
 
-                    report.stop?.let {
-                        RadarMetric("Stop Loss", "%.6f".format(it))
-                    }
+    if (report.entry != null) {
+        RadarMetric(
+            "Entrada",
+            "%.6f".format(report.entry)
+        )
+    }
 
-                    report.target?.let {
-                        RadarMetric("Take Profit", "%.6f".format(it))
-                    }
+    if (report.stop != null) {
+        RadarMetric(
+            "Stop Loss",
+            "%.6f".format(report.stop)
+        )
+    }
 
-                    report.atr?.let {
-                        RadarMetric("ATR", "%.6f".format(it))
-                    }
+    if (report.target != null) {
+        RadarMetric(
+            "Take Profit",
+            "%.6f".format(report.target)
+        )
+    }
 
-                    Text(
-                        report.reason,
-                        color = Color.LightGray
-                    )
-                }
-            }
+    if (report.atr != null) {
+        RadarMetric(
+            "ATR",
+            "%.6f".format(report.atr)
+        )
+    }
 
-            RadarPanel(title = "HISTORIAL") {
+    Text(
+        text = report.reason,
+        color = Color.LightGray
+    )
+}
+ {
                 Text(
                     "Operaciones guardadas: ${savedTrades.size}",
                     color = Color.White
