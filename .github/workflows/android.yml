@@ -6,6 +6,7 @@ on:
   push:
     paths:
       - "CRYPTO_RADAR_PRO_ANDROID_PROTOTIPO.zip"
+      - "*.kt"
       - ".github/workflows/android.yml"
 
 jobs:
@@ -22,24 +23,20 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-    
       - name: Preparar Android SDK
         run: |
           SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | head -n 1)
 
           if [ -z "$SDKMANAGER" ]; then
             echo "No se encontró sdkmanager"
-            find "$ANDROID_HOME" -maxdepth 4 -type f -name sdkmanager
             exit 1
           fi
 
-          echo "SDKMANAGER encontrado: $SDKMANAGER"
           echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
 
           yes | "$SDKMANAGER" --licenses || true
 
           "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0"
-
 
       - name: Instalar Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -69,24 +66,35 @@ jobs:
             fi
           done
 
-          echo "PROJECT_DIR=$PROJECT_DIR" >> $GITHUB_ENV
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
-          ls -la "$PROJECT_DIR"   
-          
-      - name: Reemplazar código de la aplicación
+          ls -la "$PROJECT_DIR"
+
+      - name: Incorporar todos los archivos Kotlin
         run: |
-          SOURCE="$GITHUB_WORKSPACE/MainActivity.kt"
-          TARGET="$PROJECT_DIR/app/src/main/java/com/cryptoradarpro/app/MainActivity.kt"
+          TARGET="$PROJECT_DIR/app/src/main/java/com/cryptoradarpro/app"
 
-          if [ ! -f "$SOURCE" ]; then
-            echo "No se encontró MainActivity.kt en el repositorio"
+          mkdir -p "$TARGET"
+
+          COUNT=0
+
+          for SOURCE in "$GITHUB_WORKSPACE"/*.kt; do
+            if [ -f "$SOURCE" ]; then
+              cp "$SOURCE" "$TARGET/"
+              echo "Copiado: $(basename "$SOURCE")"
+              COUNT=$((COUNT + 1))
+            fi
+          done
+
+          if [ "$COUNT" -eq 0 ]; then
+            echo "ERROR: No se encontraron archivos Kotlin en la raíz"
             exit 1
           fi
 
-          mkdir -p "$(dirname "$TARGET")"
-          cp "$SOURCE" "$TARGET"
+          echo "Total de archivos Kotlin incorporados: $COUNT"
 
-          echo "Código nuevo incorporado correctamente"
+          echo "Archivos en destino:"
+          ls -la "$TARGET"
 
       - name: Instalar Android 35
         run: |
@@ -101,4 +109,3 @@ jobs:
         with:
           name: CRYPTO-RADAR-PRO-APK
           path: extracted/**/app/build/outputs/apk/debug/app-debug.apk
-
