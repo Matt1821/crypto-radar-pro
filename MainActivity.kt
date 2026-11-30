@@ -1,7 +1,9 @@
 
+
 package com.cryptoradarpro.app
 
 import android.os.Bundle
+import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -12,16 +14,21 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.DecimalFormat
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 
@@ -37,13 +44,19 @@ private val green = Color(0xFF39D98A)
 private val red = Color(0xFFFF647C)
 
 private val http = OkHttpClient.Builder()
-    .callTimeout(15, TimeUnit.SECONDS)
+    .callTimeout(20, TimeUnit.SECONDS)
     .build()
 
 private fun number(v: Double?): String =
     v?.takeIf { it.isFinite() }?.let {
         DecimalFormat("#,##0.########").format(it)
     } ?: "—"
+
+private fun dateText(time: Long): String =
+    SimpleDateFormat(
+        "dd/MM/yyyy HH:mm",
+        Locale.getDefault()
+    ).format(Date(time))
 
 // ==========================================
 // CONEXIÓN BINANCE
@@ -165,6 +178,242 @@ private data class DirectionReport(
 )
 
 // ==========================================
+// REGISTRO PERMANENTE DE OPERACIONES
+// ==========================================
+
+private data class SavedTrade(
+    val id: String,
+    val symbol: String,
+    val direction: String,
+    val entry: Double,
+    val stop: Double,
+    val target: Double,
+    val score15: Int,
+    val score1h: Int,
+    val score4h: Int,
+    val createdAt: Long,
+    val status: String = "ABIERTA",
+    val resultPrice: Double? = null,
+    val closedAt: Long? = null,
+    val lastCheckedAt: Long
+)
+
+private const val TRADE_PREFS = "crypto_radar_trades"
+private const val TRADE_KEY = "saved_trades"
+
+private fun loadTrades(context: Context): List<SavedTrade> {
+    return try {
+        val prefs = context.getSharedPreferences(
+            TRADE_PREFS,
+            Context.MODE_PRIVATE
+        )
+
+        val raw = prefs.getString(TRADE_KEY, "[]") ?: "[]"
+        val json = JSONArray(raw)
+        val result = mutableListOf<SavedTrade>()
+
+        for (i in 0 until json.length()) {
+            val item = json.getJSONObject(i)
+
+            val created = item.getLong("createdAt")
+
+            result.add(
+                SavedTrade(
+                    id = item.getString("id"),
+                    symbol = item.getString("symbol"),
+                    direction = item.getString("direction"),
+                    entry = item.getDouble("entry"),
+                    stop = item.getDouble("stop"),
+                    target = item.getDouble("target"),
+                    score15 = item.getInt("score15"),
+                    score1h = item.getInt("score1h"),
+                    score4h = item.getInt("score4h"),
+                    createdAt = created,
+                    status = item.optString("status", "ABIERTA"),
+                    resultPrice = if (
+                        item.isNull("resultPrice")
+                    ) null else item.optDouble("resultPrice"),
+                    closedAt = if (
+                        item.isNull("closedAt")
+                    ) null else item.optLong("closedAt"),
+                    lastCheckedAt = item.optLong(
+                        "lastCheckedAt",
+                        ((created / 60000) + 1) * 60000
+                    )
+                )
+            )
+        }
+
+        result.sortedByDescending { it.createdAt }
+
+    } catch (_: Exception) {
+        emptyList()
+    }
+}
+
+private fun saveTrades(
+    context: Context,
+    trades: List<SavedTrade>
+) {
+    val json = JSONArray()
+
+    trades.forEach { trade ->
+        val item = JSONObject()
+
+        item.put("id", trade.id)
+        item.put("symbol", trade.symbol)
+        item.put("direction", trade.direction)
+        item.put("entry", trade.entry)
+        item.put("stop", trade.stop)
+        item.put("target", trade.target)
+        item.put("score15", trade.score15)
+        item.put("score1h", trade.score1h)
+        item.put("score4h", trade.score4h)
+        item.put("createdAt", trade.createdAt)
+        item.put("status", trade.status)
+        item.put(
+            "resultPrice",
+            trade.resultPrice ?: JSONObject.NULL
+        )
+        item.put(
+            "closedAt",
+            trade.closedAt ?: JSONObject.NULL
+        )
+        item.put("lastCheckedAt", trade.lastCheckedAt)
+
+        json.put(item)
+    }
+
+    context.getSharedPreferences(
+        TRADE_PREFS,
+        Context.MODE_PRIVATE
+    ).edit()
+        .putString(TRADE_KEY, json.toString())
+        .apply()
+}
+
+// ==========================================
+// SEGUIMIENTO DE TP Y SL CON VELAS 1M
+// ==========================================
+
+private suspend fun trackTrades(
+    trades: List<SavedTrade>
+): List<SavedTrade> {
+
+    val updated = trades.toMutableList()
+    val now = System.currentTimeMillis()
+
+    for (index in updated.indices) {
+
+        val trade = updated[index]
+
+        if (trade.status != "ABIERTA") continue
+
+        try {
+
+            var cursor = maxOf(
+                trade.lastCheckedAt,
+                ((trade.createdAt / 60000) + 1) * 60000
+            )
+
+            var currentTrade = trade
+            var pages = 0
+            var finished = false
+
+            while (cursor < now && pages < 30 && !finished) {
+
+                val raw = array(
+                    "https://api.binance.com/api/v3/klines" +
+                        "?symbol=${trade.symbol}" +
+                        "&interval=1m" +
+                        "&startTime=$cursor" +
+                        "&endTime=$now" +
+                        "&limit=1000"
+                )
+
+                if (raw.length() == 0) break
+
+                var nextCursor = cursor
+
+                for (i in 0 until raw.length()) {
+
+                    val candle = raw.getJSONArray(i)
+
+                    val high = candle.getString(2).toDouble()
+                    val low = candle.getString(3).toDouble()
+                    val closeTime = candle.getLong(6)
+
+                    // No evaluar velas que todavía no cerraron.
+                    if (closeTime > now) continue
+
+                    val stopHit: Boolean
+                    val targetHit: Boolean
+
+                    if (trade.direction == "LONG") {
+                        stopHit = low <= trade.stop
+                        targetHit = high >= trade.target
+                    } else {
+                        stopHit = high >= trade.stop
+                        targetHit = low <= trade.target
+                    }
+
+                    if (stopHit || targetHit) {
+
+                        // Si ambos niveles aparecen en la misma
+                        // vela, se registra SL por prudencia.
+                        val result = if (stopHit) {
+                            "SL"
+                        } else {
+                            "TP"
+                        }
+
+                        val price = if (stopHit) {
+                            trade.stop
+                        } else {
+                            trade.target
+                        }
+
+                        currentTrade = currentTrade.copy(
+                            status = result,
+                            resultPrice = price,
+                            closedAt = closeTime,
+                            lastCheckedAt = closeTime + 1
+                        )
+
+                        finished = true
+                        break
+                    }
+
+                    nextCursor = closeTime + 1
+                }
+
+                if (!finished) {
+
+                    if (nextCursor <= cursor) break
+
+                    currentTrade = currentTrade.copy(
+                        lastCheckedAt = nextCursor
+                    )
+
+                    cursor = nextCursor
+                }
+
+                pages++
+
+                if (raw.length() < 1000) break
+            }
+
+            updated[index] = currentTrade
+
+        } catch (_: Exception) {
+            // Si Binance falla, conservar la operación abierta.
+        }
+    }
+
+    return updated
+}
+
+// ==========================================
 // ANÁLISIS GENERAL DEL MERCADO
 // ==========================================
 
@@ -233,8 +482,6 @@ private suspend fun analyze(
     var ratio: Double? = null
     var mark: Double? = null
 
-    // FUNDING Y MARK PRICE
-
     try {
         val f = json(
             "https://fapi.binance.com/fapi/v1/premiumIndex?symbol=$symbol"
@@ -249,8 +496,6 @@ private suspend fun analyze(
     } catch (_: Exception) {
     }
 
-    // OPEN INTEREST
-
     try {
         val o = json(
             "https://fapi.binance.com/fapi/v1/openInterest?symbol=$symbol"
@@ -260,8 +505,6 @@ private suspend fun analyze(
 
     } catch (_: Exception) {
     }
-
-    // LONG / SHORT RATIO
 
     try {
         val a = array(
@@ -275,8 +518,6 @@ private suspend fun analyze(
 
     } catch (_: Exception) {
     }
-
-    // PUNTUACIÓN TÉCNICA
 
     var score = 0
 
@@ -349,8 +590,6 @@ private suspend fun timeframeScore(
 
     val closes = mutableListOf<Double>()
 
-    // Se descarta la última vela abierta.
-
     for (i in 0 until raw.length() - 1) {
         val c = raw.getJSONArray(i)
         closes.add(c.getString(4).toDouble())
@@ -422,8 +661,6 @@ private suspend fun calculateAtr15(
     val highs = mutableListOf<Double>()
     val lows = mutableListOf<Double>()
     val closes = mutableListOf<Double>()
-
-    // Se descarta la última vela abierta.
 
     for (i in 0 until raw.length() - 1) {
         val c = raw.getJSONArray(i)
@@ -542,6 +779,8 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun RadarApp() {
 
+    val context = LocalContext.current
+
     var coin by remember { mutableStateOf("BTCUSDT") }
     var tf by remember { mutableStateOf("1h") }
 
@@ -562,6 +801,14 @@ fun RadarApp() {
     var refresh by remember {
         mutableIntStateOf(0)
     }
+
+    var trades by remember {
+        mutableStateOf(loadTrades(context))
+    }
+
+    // ======================================
+    // ANÁLISIS DEL MERCADO
+    // ======================================
 
     LaunchedEffect(coin, tf, refresh) {
 
@@ -587,6 +834,52 @@ fun RadarApp() {
         }
 
         loading = false
+    }
+
+    // ======================================
+    // SEGUIMIENTO AUTOMÁTICO
+    // ======================================
+
+    LaunchedEffect(Unit) {
+
+        while (true) {
+
+            try {
+
+                val updated = trackTrades(trades)
+
+                if (updated != trades) {
+                    trades = updated
+                    saveTrades(context, updated)
+                }
+
+            } catch (_: Exception) {
+            }
+
+            delay(60_000)
+        }
+    }
+
+    // ======================================
+    // ESTADÍSTICAS
+    // ======================================
+
+    val closedTrades = trades.filter {
+        it.status == "TP" || it.status == "SL"
+    }
+
+    val wins = closedTrades.count {
+        it.status == "TP"
+    }
+
+    val losses = closedTrades.count {
+        it.status == "SL"
+    }
+
+    val accuracy = if (closedTrades.isNotEmpty()) {
+        wins.toDouble() / closedTrades.size * 100
+    } else {
+        0.0
     }
 
     MaterialTheme(
@@ -774,7 +1067,7 @@ fun RadarApp() {
                             if (d.direction != "ESPERAR") {
 
                                 Text(
-                                    "PLAN DE OPERACIÓN ORIENTATIVO",
+                                    "PLAN DE OPERACIÓN SIMULADA",
                                     color = cyan
                                 )
 
@@ -802,6 +1095,65 @@ fun RadarApp() {
                                     "Relación riesgo/beneficio prevista: 2:1",
                                     color = green,
                                     fontSize = 11.sp
+                                )
+
+                                Spacer(Modifier.height(12.dp))
+
+                                Button(
+                                    onClick = {
+
+                                        val entry = d.entry
+                                        val stop = d.stop
+                                        val target = d.target
+
+                                        if (
+                                            entry != null &&
+                                            stop != null &&
+                                            target != null
+                                        ) {
+
+                                            val now =
+                                                System.currentTimeMillis()
+
+                                            val newTrade = SavedTrade(
+                                                id = "${now}_${coin}",
+                                                symbol = coin,
+                                                direction = d.direction,
+                                                entry = entry,
+                                                stop = stop,
+                                                target = target,
+                                                score15 = d.score15,
+                                                score1h = d.score1h,
+                                                score4h = d.score4h,
+                                                createdAt = now,
+                                                status = "ABIERTA",
+                                                lastCheckedAt =
+                                                    ((now / 60000) + 1) * 60000
+                                            )
+
+                                            val updated =
+                                                listOf(newTrade) + trades
+
+                                            trades = updated
+                                            saveTrades(context, updated)
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = green,
+                                        contentColor = Color.Black
+                                    )
+                                ) {
+                                    Text(
+                                        "GUARDAR ENTRADA",
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+
+                                Text(
+                                    "La entrada guardada no cambiará aunque se actualice el análisis.",
+                                    color = muted,
+                                    fontSize = 10.sp
                                 )
 
                             } else {
@@ -887,6 +1239,187 @@ fun RadarApp() {
                 color = Color.White
             )
 
+            // ==================================
+            // PANEL DE ESTADÍSTICAS
+            // ==================================
+
+            Section("EFECTIVIDAD DEL MOTOR ETP")
+
+            Card(
+                colors = CardDefaults.cardColors(
+                    containerColor = panel
+                )
+            ) {
+
+                Column(Modifier.padding(15.dp)) {
+
+                    Text(
+                        "ÍNDICE DE EFECTIVIDAD",
+                        color = muted,
+                        fontSize = 11.sp
+                    )
+
+                    Text(
+                        if (closedTrades.isEmpty()) {
+                            "—"
+                        } else {
+                            "${number(accuracy)}%"
+                        },
+                        color = if (accuracy >= 50) green else red,
+                        fontSize = 32.sp,
+                        fontWeight = FontWeight.Black
+                    )
+
+                    Text(
+                        "Calculado solamente sobre señales cerradas.",
+                        color = muted,
+                        fontSize = 10.sp
+                    )
+
+                    HorizontalDivider(
+                        color = Color(0xFF29364A)
+                    )
+
+                    MetricLine(
+                        "Señales guardadas",
+                        "${trades.size}"
+                    )
+
+                    MetricLine(
+                        "En seguimiento",
+                        "${trades.count { it.status == "ABIERTA" }}"
+                    )
+
+                    MetricLine(
+                        "TP alcanzados",
+                        "$wins"
+                    )
+
+                    MetricLine(
+                        "SL alcanzados",
+                        "$losses"
+                    )
+
+                    MetricLine(
+                        "LONG cerrados",
+                        "${closedTrades.count { it.direction == "LONG" }}"
+                    )
+
+                    MetricLine(
+                        "SHORT cerrados",
+                        "${closedTrades.count { it.direction == "SHORT" }}"
+                    )
+                }
+            }
+
+            // ==================================
+            // HISTORIAL
+            // ==================================
+
+            Section("HISTORIAL DE ENTRADAS")
+
+            if (trades.isEmpty()) {
+
+                Text(
+                    "Todavía no hay entradas guardadas. Cuando aparezca una señal LONG o SHORT, tocá GUARDAR ENTRADA.",
+                    color = muted,
+                    fontSize = 12.sp
+                )
+
+            } else {
+
+                trades.forEach { trade ->
+
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 5.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = panel
+                        )
+                    ) {
+
+                        Column(Modifier.padding(12.dp)) {
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement =
+                                    Arrangement.SpaceBetween
+                            ) {
+
+                                Text(
+                                    "${trade.symbol} · ${trade.direction}",
+                                    color = if (
+                                        trade.direction == "LONG"
+                                    ) green else red,
+                                    fontWeight = FontWeight.Bold
+                                )
+
+                                Text(
+                                    when (trade.status) {
+                                        "TP" -> "TP ALCANZADO"
+                                        "SL" -> "SL ALCANZADO"
+                                        else -> "EN SEGUIMIENTO"
+                                    },
+                                    color = when (trade.status) {
+                                        "TP" -> green
+                                        "SL" -> red
+                                        else -> cyan
+                                    },
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+
+                            Text(
+                                "Fecha: ${dateText(trade.createdAt)}",
+                                color = muted,
+                                fontSize = 10.sp
+                            )
+
+                            MetricLine(
+                                "Entrada",
+                                number(trade.entry)
+                            )
+
+                            MetricLine(
+                                "Take Profit",
+                                number(trade.target)
+                            )
+
+                            MetricLine(
+                                "Stop Loss",
+                                number(trade.stop)
+                            )
+
+                            MetricLine(
+                                "Puntuaciones",
+                                "${trade.score15} / ${trade.score1h} / ${trade.score4h}"
+                            )
+
+                            if (trade.resultPrice != null) {
+                                MetricLine(
+                                    "Precio de cierre",
+                                    number(trade.resultPrice)
+                                )
+                            }
+
+                            if (trade.closedAt != null) {
+                                Text(
+                                    "Cierre: ${dateText(trade.closedAt)}",
+                                    color = muted,
+                                    fontSize = 10.sp
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ==================================
+            // ACTUALIZACIÓN
+            // ==================================
+
             Spacer(Modifier.height(12.dp))
 
             Button(
@@ -913,8 +1446,9 @@ fun RadarApp() {
 
             Text(
                 "Fuente: Binance. Solo lectura. No ejecuta operaciones. " +
-                    "Motor direccional experimental. " +
-                    "CoinGlass, mapa de liquidaciones y alertas aún no integrados.",
+                    "Seguimiento mediante velas de un minuto. " +
+                    "El seguimiento automático funciona mientras la app está activa. " +
+                    "El historial se conserva localmente.",
                 color = muted,
                 fontSize = 10.sp
             )
