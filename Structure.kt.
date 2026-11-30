@@ -1,0 +1,64 @@
+
+package com.cryptoradarpro.app
+
+data class StructuralLevels(
+    val support: Double?,
+    val resistance: Double?
+)
+
+object Structure {
+
+    fun findStructuralLevels(
+        candles: List<Candle>,
+        currentPrice: Double
+    ): StructuralLevels {
+
+        if (candles.size < 5 || currentPrice <= 0.0) {
+            return StructuralLevels(null, null)
+        }
+
+        val supports = mutableListOf<Double>()
+        val resistances = mutableListOf<Double>()
+
+        // Fractales confirmados de cinco velas:
+        // dos velas anteriores y dos posteriores.
+
+        for (i in 2 until candles.size - 2) {
+
+            val current = candles[i]
+
+            val isSupport =
+                current.low < candles[i - 1].low &&
+                current.low < candles[i - 2].low &&
+                current.low < candles[i + 1].low &&
+                current.low < candles[i + 2].low
+
+            val isResistance =
+                current.high > candles[i - 1].high &&
+                current.high > candles[i - 2].high &&
+                current.high > candles[i + 1].high &&
+                current.high > candles[i + 2].high
+
+            if (isSupport && current.low < currentPrice) {
+                supports.add(current.low)
+            }
+
+            if (isResistance && current.high > currentPrice) {
+                resistances.add(current.high)
+            }
+        }
+
+        // Seleccionamos los niveles más cercanos al precio.
+
+        val support = supports.maxOrNull()
+            ?: candles.takeLast(30).minOfOrNull { it.low }
+
+        val resistance = resistances.minOrNull()
+            ?: candles.takeLast(30).maxOfOrNull { it.high }
+
+        return StructuralLevels(
+            support = support,
+            resistance = resistance
+        )
+    }
+}
