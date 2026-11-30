@@ -4,15 +4,30 @@ package com.cryptoradarpro.app
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+
+private data class AnalysisResult(
+    val price: Double,
+    val direction: DirectionReport
+)
+
+private val backgroundColor = Color(0xFF080D18)
+private val panelColor = Color(0xFF111B2B)
+private val cyanColor = Color(0xFF00D9FF)
+private val greenColor = Color(0xFF00D084)
+private val redColor = Color(0xFFFF5263)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -29,10 +44,10 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun RadarApp() {
 
-    val context = androidx.compose.ui.platform.LocalContext.current
+    val context = LocalContext.current
 
     var symbol by remember { mutableStateOf("BTCUSDT") }
-    var price by remember { mutableDoubleStateOf(0.0) }
+    var price by remember { mutableStateOf(0.0) }
     var direction by remember {
         mutableStateOf<DirectionReport?>(null)
     }
@@ -40,11 +55,10 @@ fun RadarApp() {
     var loading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf("") }
     var refreshKey by remember { mutableIntStateOf(0) }
+
     var savedTrades by remember {
         mutableStateOf<List<SavedTrade>>(emptyList())
     }
-
-    // Recuperar el historial existente sin borrar operaciones.
 
     LaunchedEffect(Unit) {
         savedTrades = withContext(Dispatchers.IO) {
@@ -52,123 +66,253 @@ fun RadarApp() {
         }
     }
 
-    // Consultar Binance y ejecutar el motor ETP.
-
     LaunchedEffect(symbol, refreshKey) {
 
         loading = true
         errorMessage = ""
 
         try {
-            val result = withContext(Dispatchers.IO) {
+            val result: AnalysisResult =
+                withContext(Dispatchers.IO) {
 
-                val ticker = MarketData.getTicker(symbol)
+                    val ticker =
+                        MarketData.getTicker(symbol)
 
-                val currentPrice =
-                    ticker.getString("lastPrice").toDouble()
+                    val currentPrice =
+                        ticker.getString("lastPrice").toDouble()
 
-                val candles15 =
-                    MarketData.getCandles(symbol, "15m", 220)
+                    val candles15 =
+                        MarketData.getCandles(symbol, "15m", 220)
 
-                val candles1h =
-                    MarketData.getCandles(symbol, "1h", 220)
+                    val candles1h =
+                        MarketData.getCandles(symbol, "1h", 220)
 
-                val candles4h =
-                    MarketData.getCandles(symbol, "4h", 220)
+                    val candles4h =
+                        MarketData.getCandles(symbol, "4h", 220)
 
-                val report = ETPEngine.analyzeDirection(
-                    candles15 = candles15,
-                    candles1h = candles1h,
-                    candles4h = candles4h
-                )
+                    val report =
+                        ETPEngine.analyzeDirection(
+                            candles15 = candles15,
+                            candles1h = candles1h,
+                            candles4h = candles4h
+                        )
 
-                Pair(currentPrice, report)
-            }
+                    AnalysisResult(
+                        price = currentPrice,
+                        direction = report
+                    )
+                }
 
-            price = result.first
-            direction = result.second
+            price = result.price
+            direction = result.direction
 
         } catch (e: Exception) {
-            errorMessage = e.message ?: "Error consultando Binance"
+            errorMessage =
+                e.message ?: "Error consultando Binance"
+
             direction = null
+
         } finally {
             loading = false
         }
     }
 
-    Column(
+    Surface(
         modifier = Modifier.fillMaxSize(),
-        horizontalAlignment = Alignment.CenterHorizontally
+        color = backgroundColor
     ) {
 
-        Text(
-            text = "CRYPTO RADAR PRO",
-            color = Color(0xFF00D9FF),
-            style = MaterialTheme.typography.titleLarge,
-            modifier = Modifier.padding(12.dp)
-        )
-
-        // Selector de criptomonedas.
-
-        Row(
+        Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
 
-            listOf(
-                "BTCUSDT",
-                "WLDUSDT",
-                "DEXEUSDT"
-            ).forEach { coin ->
+            Text(
+                "CRYPTO RADAR PRO",
+                color = cyanColor,
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold
+            )
 
-                FilterChip(
-                    selected = symbol == coin,
-                    onClick = {
-                        if (symbol != coin) {
-                            symbol = coin
+            Text(
+                "RADAR DE MERCADO",
+                color = Color.LightGray
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                listOf(
+                    "BTCUSDT",
+                    "WLDUSDT",
+                    "DEXEUSDT"
+                ).forEach { coin ->
+
+                    FilterChip(
+                        selected = symbol == coin,
+                        onClick = {
+                            if (symbol != coin) {
+                                symbol = coin
+                            }
+                        },
+                        label = {
+                            Text(coin.removeSuffix("USDT"))
                         }
-                    },
-                    label = {
-                        Text(coin.removeSuffix("USDT"))
-                    }
+                    )
+                }
+            }
+
+            if (loading) {
+                LinearProgressIndicator(
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
-        }
 
-        if (loading) {
-            LinearProgressIndicator(
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
+            if (errorMessage.isNotBlank()) {
+                Text(
+                    errorMessage,
+                    color = redColor
+                )
+            }
 
-        if (errorMessage.isNotBlank()) {
-            Text(
-                text = errorMessage,
-                color = Color.Red,
-                modifier = Modifier.padding(8.dp)
-            )
-        }
+            RadarPanel(title = "PRECIO ACTUAL") {
+                Text(
+                    "$" + "%.6f".format(price),
+                    color = Color.White,
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Bold
+                )
+            }
 
-        Text(
-            text = "Operaciones históricas: ${savedTrades.size}",
-            color = Color.Gray,
-            style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.padding(4.dp)
-        )
+            RadarPanel(title = "MOTOR ETP") {
 
-        Box(
-            modifier = Modifier.weight(1f)
-        ) {
-            RadarScreen(
-                symbol = symbol,
-                price = price,
-                direction = direction,
-                onRefresh = {
-                    refreshKey++
+                val signal =
+                    direction?.direction ?: "ANALIZANDO"
+
+                val signalColor = when (signal) {
+                    "LONG" -> greenColor
+                    "SHORT" -> redColor
+                    else -> cyanColor
                 }
+
+                Text(
+                    signal,
+                    color = signalColor,
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Bold
+                )
+
+                direction?.let { report ->
+
+                    RadarMetric(
+                        "Puntuación 15m",
+                        report.score15.toString()
+                    )
+
+                    RadarMetric(
+                        "Puntuación 1h",
+                        report.score1h.toString()
+                    )
+
+                    RadarMetric(
+                        "Puntuación 4h",
+                        report.score4h.toString()
+                    )
+
+                    report.entry?.let {
+                        RadarMetric("Entrada", "%.6f".format(it))
+                    }
+
+                    report.stop?.let {
+                        RadarMetric("Stop Loss", "%.6f".format(it))
+                    }
+
+                    report.target?.let {
+                        RadarMetric("Take Profit", "%.6f".format(it))
+                    }
+
+                    report.atr?.let {
+                        RadarMetric("ATR", "%.6f".format(it))
+                    }
+
+                    Text(
+                        report.reason,
+                        color = Color.LightGray
+                    )
+                }
+            }
+
+            RadarPanel(title = "HISTORIAL") {
+                Text(
+                    "Operaciones guardadas: ${savedTrades.size}",
+                    color = Color.White
+                )
+            }
+
+            Button(
+                onClick = { refreshKey++ },
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = cyanColor,
+                    contentColor = Color.Black
+                )
+            ) {
+                Text("ACTUALIZAR RADAR")
+            }
+
+            Text(
+                "Análisis informativo. No ejecuta operaciones.",
+                color = Color.Gray,
+                style = MaterialTheme.typography.bodySmall
             )
         }
+    }
+}
+
+@Composable
+private fun RadarPanel(
+    title: String,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+            containerColor = panelColor
+        )
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                title,
+                color = cyanColor,
+                fontWeight = FontWeight.Bold
+            )
+
+            content()
+        }
+    }
+}
+
+@Composable
+private fun RadarMetric(
+    label: String,
+    value: String
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(label, color = Color.LightGray)
+        Text(
+            value,
+            color = Color.White,
+            fontWeight = FontWeight.Bold
+        )
     }
 }
