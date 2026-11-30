@@ -1,4 +1,4 @@
-
+import kotlin.math.abs
 package com.cryptoradarpro.app
 
 import android.os.Bundle
@@ -629,6 +629,7 @@ private suspend fun calculateAtr15(symbol: String): Double =
         ranges.takeLast(14).average()
     }
 
+
 private suspend fun analyzeDirection(
     symbol: String,
     currentPrice: Double
@@ -647,7 +648,10 @@ private suspend fun analyzeDirection(
 
     return when (direction) {
         "LONG" -> DirectionReport(
-            direction, s15, s1h, s4h,
+            direction,
+            s15,
+            s1h,
+            s4h,
             currentPrice,
             currentPrice - atr * 1.5,
             currentPrice + atr * 3.0,
@@ -656,7 +660,10 @@ private suspend fun analyzeDirection(
         )
 
         "SHORT" -> DirectionReport(
-            direction, s15, s1h, s4h,
+            direction,
+            s15,
+            s1h,
+            s4h,
             currentPrice,
             currentPrice + atr * 1.5,
             currentPrice - atr * 3.0,
@@ -665,12 +672,19 @@ private suspend fun analyzeDirection(
         )
 
         else -> DirectionReport(
-            direction, s15, s1h, s4h,
-            null, null, null, atr,
-            "Las temporalidades no coinciden. No se recomienda abrir una operación."
+            direction,
+            s15,
+            s1h,
+            s4h,
+            null,
+            null,
+            null,
+            atr,
+            "Las temporalidades no coinciden. Esperar."
         )
     }
 }
+
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
