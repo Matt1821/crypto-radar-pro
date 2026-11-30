@@ -71,7 +71,22 @@ jobs:
 
           echo "PROJECT_DIR=$PROJECT_DIR" >> $GITHUB_ENV
 
-          ls -la "$PROJECT_DIR"
+          ls -la "$PROJECT_DIR"   
+          
+       - name: Reemplazar código de la aplicación
+        run: |
+          SOURCE="$GITHUB_WORKSPACE/MainActivity.kt"
+          TARGET="$PROJECT_DIR/app/src/main/java/com/cryptoradarpro/app/MainActivity.kt"
+
+          if [ ! -f "$SOURCE" ]; then
+            echo "No se encontró MainActivity.kt en el repositorio"
+            exit 1
+          fi
+
+          mkdir -p "$(dirname "$TARGET")"
+          cp "$SOURCE" "$TARGET"
+
+          echo "Código nuevo incorporado correctamente"
 
       - name: Instalar Android 35
         run: |
