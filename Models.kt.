@@ -1,0 +1,67 @@
+
+package com.cryptoradarpro.app
+
+data class Candle(
+    val openTime: Long,
+    val open: Double,
+    val high: Double,
+    val low: Double,
+    val close: Double,
+    val volume: Double,
+    val closeTime: Long
+)
+
+data class Report(
+    val price: Double,
+    val change: Double,
+    val high: Double,
+    val low: Double,
+    val volume: Double,
+    val rsi: Double?,
+    val macd: Double?,
+    val signal: Double?,
+    val e20: Double?,
+    val e50: Double?,
+    val e200: Double?,
+    val sma: Double?,
+    val relVol: Double?,
+    val support: Double,
+    val resistance: Double,
+    val funding: Double?,
+    val oi: Double?,
+    val ratio: Double?,
+    val mark: Double?,
+    val bull: Int,
+    val side: Int,
+    val bear: Int,
+    val bias: String
+)
+
+data class DirectionReport(
+    val direction: String,
+    val score15: Int,
+    val score1h: Int,
+    val score4h: Int,
+    val entry: Double?,
+    val stop: Double?,
+    val target: Double?,
+    val atr: Double?,
+    val reason: String
+)
+
+data class SavedTrade(
+    val id: String,
+    val symbol: String,
+    val direction: String,
+    val entry: Double,
+    val stop: Double,
+    val target: Double,
+    val score15: Int,
+    val score1h: Int,
+    val score4h: Int,
+    val createdAt: Long,
+    val status: String = "ABIERTA",
+    val resultPrice: Double? = null,
+    val closedAt: Long? = null,
+    val lastCheckedAt: Long
+)
