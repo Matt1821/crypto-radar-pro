@@ -8,8 +8,13 @@ on:
       - "CRYPTO_RADAR_PRO_ANDROID_PROTOTIPO.zip"
       - "MainActivity.kt"
       - "MarketData.kt"
+      - "ETPEngine.kt"
+      - "Indicators.kt"
+      - "TradeManager.kt"
       - "Models.kt"
       - "Models.kt."
+      - "Structure.kt"
+      - "Structure.kt."
       - ".github/workflows/android.yml"
 
 permissions:
@@ -23,7 +28,7 @@ jobs:
       - name: Descargar repositorio
         uses: actions/checkout@v4
 
-      - name: Configurar Java 17
+      - name: Configurar Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -38,43 +43,45 @@ jobs:
         shell: bash
         run: |
           set -e
-
-          test -f CRYPTO_RADAR_PRO_ANDROID_PROTOTIPO.zip
-
           mkdir -p extracted
           unzip -q -o CRYPTO_RADAR_PRO_ANDROID_PROTOTIPO.zip -d extracted
-
-          test -f extracted/CRYPTO_RADAR_PRO_ANDROID/settings.gradle.kts
-
           cp -a extracted/CRYPTO_RADAR_PRO_ANDROID/. .
 
-      - name: Aplicar archivos actualizados
+      - name: Copiar motor ETP completo
         shell: bash
         run: |
           set -e
 
           TARGET="app/src/main/java/com/cryptoradarpro/app"
-
-          test -d "$TARGET"
-
-          test -f MainActivity.kt
-          test -f MarketData.kt
+          mkdir -p "$TARGET"
 
           cp MainActivity.kt "$TARGET/MainActivity.kt"
           cp MarketData.kt "$TARGET/MarketData.kt"
+          cp ETPEngine.kt "$TARGET/ETPEngine.kt"
+          cp Indicators.kt "$TARGET/Indicators.kt"
+          cp TradeManager.kt "$TARGET/TradeManager.kt"
 
           if [ -f "Models.kt." ]; then
             cp "Models.kt." "$TARGET/Models.kt"
           elif [ -f "Models.kt" ]; then
             cp "Models.kt" "$TARGET/Models.kt"
           else
-            echo "ERROR: No se encontró Models.kt ni Models.kt."
+            echo "Falta Models.kt"
             exit 1
           fi
 
-          echo "Archivos actualizados copiados correctamente."
+          if [ -f "Structure.kt." ]; then
+            cp "Structure.kt." "$TARGET/Structure.kt"
+          elif [ -f "Structure.kt" ]; then
+            cp "Structure.kt" "$TARGET/Structure.kt"
+          else
+            echo "Falta Structure.kt"
+            exit 1
+          fi
 
-      - name: Compilar APK Debug
+          echo "Motor ETP y dependencias copiados correctamente"
+
+      - name: Compilar APK
         run: gradle --no-daemon assembleDebug
 
       - name: Publicar APK
