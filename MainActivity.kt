@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import java.util.Locale
 
 private val backgroundColor = Color(0xFF080D18)
 private val panelColor = Color(0xFF111B2B)
@@ -37,6 +38,10 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+private fun formatPrice(value: Double): String {
+    return String.format(Locale.US, "%.6f", value)
+}
+
 @Composable
 fun RadarApp() {
     val context = LocalContext.current
@@ -49,11 +54,13 @@ fun RadarApp() {
     var errorMessage by remember { mutableStateOf("") }
     var streamConnected by remember { mutableStateOf(false) }
     var refreshKey by remember { mutableIntStateOf(0) }
+    var savedMessage by remember { mutableStateOf("") }
 
     var savedTrades by remember {
         mutableStateOf<List<SavedTrade>>(emptyList())
     }
 
+    // Cargar exclusivamente las operaciones guardadas por el usuario.
     LaunchedEffect(Unit) {
         try {
             savedTrades = withContext(Dispatchers.IO) {
@@ -64,7 +71,7 @@ fun RadarApp() {
         }
     }
 
-    // Precio en vivo desde Binance.
+    // Precio en vivo de Binance.
     DisposableEffect(symbol) {
         streamConnected = false
         price = 0.0
@@ -114,13 +121,36 @@ fun RadarApp() {
 
                 direction = report
             } catch (e: Exception) {
-                errorMessage = e.message ?: "Error consultando Binance"
+                errorMessage =
+                    e.message ?: "Error consultando Binance"
                 direction = null
             } finally {
                 loading = false
             }
 
             delay(30_000)
+        }
+    }
+
+    // Seguimiento de las operaciones guardadas.
+    // Solo controla las operaciones del símbolo seleccionado.
+    LaunchedEffect(price, symbol) {
+        if (price > 0.0 && savedTrades.isNotEmpty()) {
+            val updated = savedTrades.map { trade ->
+                if (trade.symbol == symbol) {
+                    TradeManager.updateStatus(trade, price)
+                } else {
+                    trade
+                }
+            }
+
+            if (updated != savedTrades) {
+                savedTrades = updated
+
+                withContext(Dispatchers.IO) {
+                    TradeManager.save(context, updated)
+                }
+            }
         }
     }
 
@@ -157,6 +187,8 @@ fun RadarApp() {
                         onClick = {
                             if (symbol != coin) {
                                 symbol = coin
+                                direction = null
+                                savedMessage = ""
                             }
                         },
                         label = {
@@ -176,7 +208,8 @@ fun RadarApp() {
                 )
 
                 Text(
-                    if (streamConnected) "● EN VIVO" else "● CONECTANDO",
+                    if (streamConnected) "● EN VIVO"
+                    else "● CONECTANDO",
                     color = if (streamConnected) greenColor else redColor,
                     fontWeight = FontWeight.Bold
                 )
@@ -197,7 +230,7 @@ fun RadarApp() {
 
             RadarPanel(title = "PRECIO ACTUAL") {
                 Text(
-                    if (price > 0.0) "$" + "%.6f".format(price)
+                    if (price > 0.0) "$" + formatPrice(price)
                     else "Esperando precio...",
                     color = Color.White,
                     style = MaterialTheme.typography.headlineMedium,
@@ -205,6 +238,7 @@ fun RadarApp() {
                 )
             }
 
+            // MOTOR ETP
             RadarPanel(title = "MOTOR ETP") {
                 val report = direction
                 val signal = report?.direction ?: "ANALIZANDO"
@@ -238,31 +272,10 @@ fun RadarApp() {
                         report.score4h.toString()
                     )
 
-                    if (report.entry != null) {
-                        RadarMetric(
-                            "Entrada",
-                            "%.6f".format(report.entry)
-                        )
-                    }
-
-                    if (report.stop != null) {
-                        RadarMetric(
-                            "Stop Loss",
-                            "%.6f".format(report.stop)
-                        )
-                    }
-
-                    if (report.target != null) {
-                        RadarMetric(
-                            "Take Profit",
-                            "%.6f".format(report.target)
-                        )
-                    }
-
                     if (report.atr != null) {
                         RadarMetric(
                             "ATR",
-                            "%.6f".format(report.atr)
+                            formatPrice(report.atr)
                         )
                     }
 
@@ -273,11 +286,183 @@ fun RadarApp() {
                 }
             }
 
+            // NUEVO BLOQUE: ORDEN RECOMENDADA
+            RadarPanel(title = "ORDEN RECOMENDADA") {
+                val report = direction
+
+                if (
+                    report != null &&
+                    (report.direction == "LONG" ||
+                     report.direction == "SHORT") &&
+                    report.entry != null &&
+                    report.stop != null &&
+                    report.target != null
+                ) {
+                    val isLong = report.direction == "LONG"
+
+                    Text(
+                        if (isLong) "COMPRA · LONG" else "VENTA · SHORT",
+                        color = if (isLong) greenColor else redColor,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+
+                    RadarMetric(
+                        "Activo",
+                        symbol
+                    )
+
+                    RadarMetric(
+                        "Entrada",
+                        formatPrice(report.entry)
+                    )
+
+                    RadarMetric(
+                        "Stop Loss",
+                        formatPrice(report.stop)
+                    )
+
+                    RadarMetric(
+                        "Take Profit",
+                        formatPrice(report.target)
+                    )
+
+                    Text(
+                        "La señal está confirmada por el motor ETP. Revisá los niveles antes de guardar.",
+                        color = Color.LightGray
+                    )
+
+                    Button(
+                        onClick = {
+                            val newTrade =
+                                TradeManager.create(symbol, report)
+
+                            if (newTrade != null) {
+                                val updated =
+                                    (savedTrades + newTrade)
+
+                                savedTrades = updated
+
+                                TradeManager.save(
+                                    context,
+                                    updated
+                                )
+
+                                savedMessage =
+                                    "Orden ${report.direction} guardada correctamente"
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = greenColor,
+                            contentColor = Color.Black
+                        )
+                    ) {
+                        Text(
+                            "GUARDAR ORDEN",
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                } else {
+                    Text(
+                        "SIN ORDEN CONFIRMADA",
+                        color = cyanColor,
+                        fontWeight = FontWeight.Bold
+                    )
+
+                    Text(
+                        report?.reason
+                            ?: "Esperando el próximo análisis del mercado.",
+                        color = Color.LightGray
+                    )
+
+                    Text(
+                        "Cuando el ETP confirme LONG o SHORT aparecerán aquí la entrada, el Stop Loss y el Take Profit.",
+                        color = Color.Gray
+                    )
+                }
+
+                if (savedMessage.isNotBlank()) {
+                    Text(
+                        savedMessage,
+                        color = greenColor,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
+            // HISTORIAL DE OPERACIONES
             RadarPanel(title = "OPERACIONES GUARDADAS") {
                 Text(
-                    "Operaciones guardadas: ${savedTrades.size}",
+                    "Total guardadas: ${savedTrades.size}",
                     color = Color.White
                 )
+
+                val openCount =
+                    savedTrades.count { it.status == "ABIERTA" }
+
+                val closedCount =
+                    savedTrades.count { it.status != "ABIERTA" }
+
+                RadarMetric("Abiertas", openCount.toString())
+                RadarMetric("Cerradas", closedCount.toString())
+
+                savedTrades.take(20).forEach { trade ->
+                    Divider(color = Color.DarkGray)
+
+                    Text(
+                        "${trade.symbol} · ${trade.direction}",
+                        color = if (trade.direction == "LONG")
+                            greenColor else redColor,
+                        fontWeight = FontWeight.Bold
+                    )
+
+                    RadarMetric(
+                        "Entrada",
+                        formatPrice(trade.entry)
+                    )
+
+                    RadarMetric(
+                        "Stop Loss",
+                        formatPrice(trade.stop)
+                    )
+
+                    RadarMetric(
+                        "Take Profit",
+                        formatPrice(trade.target)
+                    )
+
+                    val statusColor =
+                        if (trade.status == "ABIERTA")
+                            cyanColor else
+                            if (trade.status == "TP")
+                                greenColor else redColor
+
+                    Text(
+                        "Estado: ${trade.status}",
+                        color = statusColor,
+                        fontWeight = FontWeight.Bold
+                    )
+
+                    if (trade.resultPrice != null) {
+                        val pnl = if (trade.direction == "LONG") {
+                            (trade.resultPrice - trade.entry) /
+                                trade.entry * 100.0
+                        } else {
+                            (trade.entry - trade.resultPrice) /
+                                trade.entry * 100.0
+                        }
+
+                        RadarMetric(
+                            "Resultado",
+                            String.format(
+                                Locale.US,
+                                "%.2f%%",
+                                pnl
+                            )
+                        )
+                    }
+                }
             }
 
             Button(
@@ -300,7 +485,7 @@ fun RadarApp() {
             )
 
             Text(
-                "Análisis informativo. No ejecuta operaciones.",
+                "Las órdenes son simuladas para seguimiento. No se ejecutan operaciones reales.",
                 color = Color.Gray,
                 style = MaterialTheme.typography.bodySmall
             )
@@ -355,3 +540,4 @@ private fun RadarMetric(
         )
     }
 }
+
