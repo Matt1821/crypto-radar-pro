@@ -8,6 +8,8 @@ on:
       - "CRYPTO_RADAR_PRO_ANDROID_PROTOTIPO.zip"
       - "MainActivity.kt"
       - "MarketData.kt"
+      - "Models.kt"
+      - "Models.kt."
       - ".github/workflows/android.yml"
 
 permissions:
@@ -21,12 +23,6 @@ jobs:
       - name: Descargar repositorio
         uses: actions/checkout@v4
 
-      - name: Guardar archivos Kotlin actualizados
-        run: |
-          mkdir -p overlay
-          cp MainActivity.kt overlay/
-          cp MarketData.kt overlay/
-
       - name: Configurar Java 17
         uses: actions/setup-java@v4
         with:
@@ -38,21 +34,45 @@ jobs:
         with:
           gradle-version: "8.9"
 
-      - name: Extraer proyecto Android completo
+      - name: Extraer proyecto Android
         shell: bash
         run: |
+          set -e
+
           test -f CRYPTO_RADAR_PRO_ANDROID_PROTOTIPO.zip
+
           mkdir -p extracted
           unzip -q -o CRYPTO_RADAR_PRO_ANDROID_PROTOTIPO.zip -d extracted
+
           test -f extracted/CRYPTO_RADAR_PRO_ANDROID/settings.gradle.kts
+
           cp -a extracted/CRYPTO_RADAR_PRO_ANDROID/. .
 
-      - name: Incorporar archivos Kotlin actualizados
+      - name: Aplicar archivos actualizados
+        shell: bash
         run: |
+          set -e
+
           TARGET="app/src/main/java/com/cryptoradarpro/app"
-          mkdir -p "$TARGET"
-          cp overlay/MainActivity.kt "$TARGET/MainActivity.kt"
-          cp overlay/MarketData.kt "$TARGET/MarketData.kt"
+
+          test -d "$TARGET"
+
+          test -f MainActivity.kt
+          test -f MarketData.kt
+
+          cp MainActivity.kt "$TARGET/MainActivity.kt"
+          cp MarketData.kt "$TARGET/MarketData.kt"
+
+          if [ -f "Models.kt." ]; then
+            cp "Models.kt." "$TARGET/Models.kt"
+          elif [ -f "Models.kt" ]; then
+            cp "Models.kt" "$TARGET/Models.kt"
+          else
+            echo "ERROR: No se encontró Models.kt ni Models.kt."
+            exit 1
+          fi
+
+          echo "Archivos actualizados copiados correctamente."
 
       - name: Compilar APK Debug
         run: gradle --no-daemon assembleDebug
