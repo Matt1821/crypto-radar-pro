@@ -27,10 +27,8 @@ private val greenColor = Color(0xFF00D084)
 private val redColor = Color(0xFFFF5263)
 
 class MainActivity : ComponentActivity() {
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
         setContent {
             MaterialTheme {
                 RadarApp()
@@ -41,17 +39,12 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun RadarApp() {
-
     val context = LocalContext.current
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
 
     var symbol by remember { mutableStateOf("BTCUSDT") }
     var price by remember { mutableStateOf(0.0) }
-
-    var direction by remember {
-        mutableStateOf<DirectionReport?>(null)
-    }
-
+    var direction by remember { mutableStateOf<DirectionReport?>(null) }
     var loading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf("") }
     var streamConnected by remember { mutableStateOf(false) }
@@ -61,7 +54,6 @@ fun RadarApp() {
         mutableStateOf<List<SavedTrade>>(emptyList())
     }
 
-    // Cargar operaciones guardadas.
     LaunchedEffect(Unit) {
         try {
             savedTrades = withContext(Dispatchers.IO) {
@@ -72,9 +64,8 @@ fun RadarApp() {
         }
     }
 
-    // Conexión de precio en vivo con Binance.
+    // Precio en vivo desde Binance.
     DisposableEffect(symbol) {
-
         streamConnected = false
         price = 0.0
 
@@ -97,17 +88,14 @@ fun RadarApp() {
         }
     }
 
-    // Motor ETP: análisis cada 30 segundos.
+    // Análisis ETP cada 30 segundos.
     LaunchedEffect(symbol, refreshKey) {
-
         while (true) {
-
             loading = true
             errorMessage = ""
 
             try {
                 val report = withContext(Dispatchers.IO) {
-
                     val candles15 =
                         MarketData.getCandles(symbol, "15m", 220)
 
@@ -125,14 +113,9 @@ fun RadarApp() {
                 }
 
                 direction = report
-
             } catch (e: Exception) {
-
-                errorMessage =
-                    e.message ?: "Error consultando Binance"
-
+                errorMessage = e.message ?: "Error consultando Binance"
                 direction = null
-
             } finally {
                 loading = false
             }
@@ -145,7 +128,6 @@ fun RadarApp() {
         modifier = Modifier.fillMaxSize(),
         color = backgroundColor
     ) {
-
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -153,7 +135,6 @@ fun RadarApp() {
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-
             Text(
                 "CRYPTO RADAR PRO",
                 color = cyanColor,
@@ -170,13 +151,7 @@ fun RadarApp() {
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-
-                listOf(
-                    "BTCUSDT",
-                    "WLDUSDT",
-                    "DEXEUSDT"
-                ).forEach { coin ->
-
+                listOf("BTCUSDT", "WLDUSDT", "DEXEUSDT").forEach { coin ->
                     FilterChip(
                         selected = symbol == coin,
                         onClick = {
@@ -195,15 +170,13 @@ fun RadarApp() {
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-
                 Text(
                     "PRECIO BINANCE",
                     color = Color.LightGray
                 )
 
                 Text(
-                    if (streamConnected) "● EN VIVO"
-                    else "● CONECTANDO",
+                    if (streamConnected) "● EN VIVO" else "● CONECTANDO",
                     color = if (streamConnected) greenColor else redColor,
                     fontWeight = FontWeight.Bold
                 )
@@ -223,12 +196,9 @@ fun RadarApp() {
             }
 
             RadarPanel(title = "PRECIO ACTUAL") {
-
                 Text(
-                    if (price > 0.0)
-                        "$" + "%.6f".format(price)
-                    else
-                        "Esperando precio...",
+                    if (price > 0.0) "$" + "%.6f".format(price)
+                    else "Esperando precio...",
                     color = Color.White,
                     style = MaterialTheme.typography.headlineMedium,
                     fontWeight = FontWeight.Bold
@@ -236,7 +206,6 @@ fun RadarApp() {
             }
 
             RadarPanel(title = "MOTOR ETP") {
-
                 val report = direction
                 val signal = report?.direction ?: "ANALIZANDO"
 
@@ -254,7 +223,6 @@ fun RadarApp() {
                 )
 
                 if (report != null) {
-
                     RadarMetric(
                         "Puntuación 15m",
                         report.score15.toString()
@@ -270,20 +238,32 @@ fun RadarApp() {
                         report.score4h.toString()
                     )
 
-                    report.entry?.let {
-                        RadarMetric("Entrada", "%.6f".format(it))
+                    if (report.entry != null) {
+                        RadarMetric(
+                            "Entrada",
+                            "%.6f".format(report.entry)
+                        )
                     }
 
-                    report.stop?.let {
-                        RadarMetric("Stop Loss", "%.6f".format(it))
+                    if (report.stop != null) {
+                        RadarMetric(
+                            "Stop Loss",
+                            "%.6f".format(report.stop)
+                        )
                     }
 
-                    report.target?.let {
-                        RadarMetric("Take Profit", "%.6f".format(it))
+                    if (report.target != null) {
+                        RadarMetric(
+                            "Take Profit",
+                            "%.6f".format(report.target)
+                        )
                     }
 
-                    report.atr?.let {
-                        RadarMetric("ATR", "%.6f".format(it))
+                    if (report.atr != null) {
+                        RadarMetric(
+                            "ATR",
+                            "%.6f".format(report.atr)
+                        )
                     }
 
                     Text(
@@ -294,7 +274,6 @@ fun RadarApp() {
             }
 
             RadarPanel(title = "OPERACIONES GUARDADAS") {
-
                 Text(
                     "Operaciones guardadas: ${savedTrades.size}",
                     color = Color.White
@@ -334,19 +313,16 @@ private fun RadarPanel(
     title: String,
     content: @Composable ColumnScope.() -> Unit
 ) {
-
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
             containerColor = panelColor
         )
     ) {
-
         Column(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-
             Text(
                 title,
                 color = cyanColor,
@@ -363,12 +339,10 @@ private fun RadarMetric(
     label: String,
     value: String
 ) {
-
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-
         Text(
             label,
             color = Color.LightGray
