@@ -1,8 +1,9 @@
 
-
 package com.cryptoradarpro.app
 
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
@@ -16,12 +17,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
-
-private data class AnalysisResult(
-    val price: Double,
-    val direction: DirectionReport
-)
 
 private val backgroundColor = Color(0xFF080D18)
 private val panelColor = Color(0xFF111B2B)
@@ -46,6 +43,7 @@ class MainActivity : ComponentActivity() {
 fun RadarApp() {
 
     val context = LocalContext.current
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }
 
     var symbol by remember { mutableStateOf("BTCUSDT") }
     var price by remember { mutableStateOf(0.0) }
@@ -56,12 +54,14 @@ fun RadarApp() {
 
     var loading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf("") }
+    var streamConnected by remember { mutableStateOf(false) }
     var refreshKey by remember { mutableIntStateOf(0) }
 
     var savedTrades by remember {
         mutableStateOf<List<SavedTrade>>(emptyList())
     }
 
+    // Cargar operaciones guardadas.
     LaunchedEffect(Unit) {
         try {
             savedTrades = withContext(Dispatchers.IO) {
@@ -72,19 +72,41 @@ fun RadarApp() {
         }
     }
 
+    // Conexión de precio en vivo con Binance.
+    DisposableEffect(symbol) {
+
+        streamConnected = false
+        price = 0.0
+
+        MarketData.connectPriceStream(
+            symbol = symbol,
+            onPrice = { newPrice ->
+                mainHandler.post {
+                    price = newPrice
+                }
+            },
+            onStatus = { connected ->
+                mainHandler.post {
+                    streamConnected = connected
+                }
+            }
+        )
+
+        onDispose {
+            MarketData.disconnectPriceStream()
+        }
+    }
+
+    // Motor ETP: análisis cada 30 segundos.
     LaunchedEffect(symbol, refreshKey) {
 
-        loading = true
-        errorMessage = ""
+        while (true) {
 
-        try {
-            val result: AnalysisResult =
-                withContext(Dispatchers.IO) {
+            loading = true
+            errorMessage = ""
 
-                    val ticker = MarketData.getTicker(symbol)
-
-                    val currentPrice =
-                        ticker.getString("lastPrice").toDouble()
+            try {
+                val report = withContext(Dispatchers.IO) {
 
                     val candles15 =
                         MarketData.getCandles(symbol, "15m", 220)
@@ -95,30 +117,27 @@ fun RadarApp() {
                     val candles4h =
                         MarketData.getCandles(symbol, "4h", 220)
 
-                    val report = ETPEngine.analyzeDirection(
+                    ETPEngine.analyzeDirection(
                         candles15 = candles15,
                         candles1h = candles1h,
                         candles4h = candles4h
                     )
-
-                    AnalysisResult(
-                        price = currentPrice,
-                        direction = report
-                    )
                 }
 
-            price = result.price
-            direction = result.direction
+                direction = report
 
-        } catch (e: Exception) {
+            } catch (e: Exception) {
 
-            errorMessage =
-                e.message ?: "Error consultando Binance"
+                errorMessage =
+                    e.message ?: "Error consultando Binance"
 
-            direction = null
+                direction = null
 
-        } finally {
-            loading = false
+            } finally {
+                loading = false
+            }
+
+            delay(30_000)
         }
     }
 
@@ -172,6 +191,24 @@ fun RadarApp() {
                 }
             }
 
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+
+                Text(
+                    "PRECIO BINANCE",
+                    color = Color.LightGray
+                )
+
+                Text(
+                    if (streamConnected) "● EN VIVO"
+                    else "● CONECTANDO",
+                    color = if (streamConnected) greenColor else redColor,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+
             if (loading) {
                 LinearProgressIndicator(
                     modifier = Modifier.fillMaxWidth()
@@ -188,7 +225,10 @@ fun RadarApp() {
             RadarPanel(title = "PRECIO ACTUAL") {
 
                 Text(
-                    "$" + "%.6f".format(price),
+                    if (price > 0.0)
+                        "$" + "%.6f".format(price)
+                    else
+                        "Esperando precio...",
                     color = Color.White,
                     style = MaterialTheme.typography.headlineMedium,
                     fontWeight = FontWeight.Bold
@@ -198,7 +238,6 @@ fun RadarApp() {
             RadarPanel(title = "MOTOR ETP") {
 
                 val report = direction
-
                 val signal = report?.direction ?: "ANALIZANDO"
 
                 val signalColor = when (signal) {
@@ -231,36 +270,20 @@ fun RadarApp() {
                         report.score4h.toString()
                     )
 
-                    val entry = report.entry
-                    if (entry != null) {
-                        RadarMetric(
-                            "Entrada",
-                            "%.6f".format(entry)
-                        )
+                    report.entry?.let {
+                        RadarMetric("Entrada", "%.6f".format(it))
                     }
 
-                    val stop = report.stop
-                    if (stop != null) {
-                        RadarMetric(
-                            "Stop Loss",
-                            "%.6f".format(stop)
-                        )
+                    report.stop?.let {
+                        RadarMetric("Stop Loss", "%.6f".format(it))
                     }
 
-                    val target = report.target
-                    if (target != null) {
-                        RadarMetric(
-                            "Take Profit",
-                            "%.6f".format(target)
-                        )
+                    report.target?.let {
+                        RadarMetric("Take Profit", "%.6f".format(it))
                     }
 
-                    val atr = report.atr
-                    if (atr != null) {
-                        RadarMetric(
-                            "ATR",
-                            "%.6f".format(atr)
-                        )
+                    report.atr?.let {
+                        RadarMetric("ATR", "%.6f".format(it))
                     }
 
                     Text(
@@ -290,6 +313,12 @@ fun RadarApp() {
             ) {
                 Text("ACTUALIZAR RADAR")
             }
+
+            Text(
+                "Precio en vivo · Análisis ETP cada 30 segundos",
+                color = Color.Gray,
+                style = MaterialTheme.typography.bodySmall
+            )
 
             Text(
                 "Análisis informativo. No ejecuta operaciones.",
