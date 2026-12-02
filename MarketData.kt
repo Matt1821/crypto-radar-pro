@@ -11,6 +11,10 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
+data class SpotPair(val symbol: String, val baseAsset: String, val quoteAsset: String) {
+    val displayName: String get() = baseAsset + "/" + quoteAsset
+}
+
 object MarketData {
 
     private val client = OkHttpClient.Builder()
@@ -25,67 +29,62 @@ object MarketData {
     private const val FUTURES_URL = "https://fapi.binance.com"
 
     private var priceSocket: WebSocket? = null
+    private var reconnectThread: java.util.concurrent.ScheduledExecutorService? = null
+    @Volatile private var streamGeneration = 0
+    @Volatile private var cachedSpotPairs: List<SpotPair>? = null
 
-    fun connectPriceStream(
-        symbol: String,
-        onPrice: (Double) -> Unit,
-        onStatus: (Boolean) -> Unit
-    ) {
+    fun getSpotPairs(): List<SpotPair> {
+        cachedSpotPairs?.let { return it }
+        val data = JSONObject(request(BASE_URL + "/api/v3/exchangeInfo"))
+        val items = data.getJSONArray("symbols")
+        val pairs = mutableListOf<SpotPair>()
+        for (i in 0 until items.length()) {
+            val item = items.getJSONObject(i)
+            if (item.optString("status") != "TRADING") continue
+            if (!item.optBoolean("isSpotTradingAllowed", true)) continue
+            pairs.add(SpotPair(item.getString("symbol"), item.getString("baseAsset"), item.getString("quoteAsset")))
+        }
+        return pairs.sortedWith(compareBy<SpotPair> { it.baseAsset }.thenBy { it.quoteAsset }).also { cachedSpotPairs = it }
+    }
+
+    fun connectPriceStream(symbol: String, onPrice: (Double) -> Unit, onStatus: (Boolean) -> Unit) {
         disconnectPriceStream()
+        val generation = streamGeneration
+        reconnectThread = java.util.concurrent.Executors.newSingleThreadScheduledExecutor()
+        connectPriceStreamInternal(symbol, generation, onPrice, onStatus)
+    }
 
-        val streamSymbol = symbol.lowercase()
-        val url =
-            "wss://stream.binance.com:9443/ws/${streamSymbol}@trade"
-
-        val request = Request.Builder()
-            .url(url)
-            .build()
-
-        priceSocket = webSocketClient.newWebSocket(
-            request,
-            object : WebSocketListener() {
-
-                override fun onOpen(
-                    webSocket: WebSocket,
-                    response: Response
-                ) {
-                    onStatus(true)
-                }
-
-                override fun onMessage(
-                    webSocket: WebSocket,
-                    text: String
-                ) {
-                    try {
-                        val data = JSONObject(text)
-                        val currentPrice =
-                            data.getString("p").toDouble()
-
-                        onPrice(currentPrice)
-                    } catch (_: Exception) {
-                    }
-                }
-
-                override fun onFailure(
-                    webSocket: WebSocket,
-                    t: Throwable,
-                    response: Response?
-                ) {
-                    onStatus(false)
-                }
-
-                override fun onClosed(
-                    webSocket: WebSocket,
-                    code: Int,
-                    reason: String
-                ) {
-                    onStatus(false)
-                }
+    private fun connectPriceStreamInternal(symbol: String, generation: Int, onPrice: (Double) -> Unit, onStatus: (Boolean) -> Unit) {
+        if (generation != streamGeneration) return
+        val url = "wss://stream.binance.com:443/ws/" + symbol.lowercase() + "@trade"
+        val request = Request.Builder().url(url).build()
+        priceSocket = webSocketClient.newWebSocket(request, object : WebSocketListener() {
+            override fun onOpen(webSocket: WebSocket, response: Response) { if (generation == streamGeneration) onStatus(true) }
+            override fun onMessage(webSocket: WebSocket, text: String) {
+                if (generation != streamGeneration) return
+                try { onPrice(JSONObject(text).getString("p").toDouble()) } catch (_: Exception) { }
             }
-        )
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                if (generation != streamGeneration) return
+                onStatus(false)
+                scheduleReconnect(symbol, generation, onPrice, onStatus)
+            }
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                if (generation != streamGeneration) return
+                onStatus(false)
+                scheduleReconnect(symbol, generation, onPrice, onStatus)
+            }
+        })
+    }
+
+    private fun scheduleReconnect(symbol: String, generation: Int, onPrice: (Double) -> Unit, onStatus: (Boolean) -> Unit) {
+        try { reconnectThread?.schedule({ connectPriceStreamInternal(symbol, generation, onPrice, onStatus) }, 3, TimeUnit.SECONDS) } catch (_: Exception) { }
     }
 
     fun disconnectPriceStream() {
+        streamGeneration++
+        reconnectThread?.shutdownNow()
+        reconnectThread = null
         priceSocket?.close(1000, "Cambio de moneda")
         priceSocket = null
     }
