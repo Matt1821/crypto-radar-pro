@@ -11,6 +11,7 @@ on:
       - "ETPEngine.kt"
       - "Indicators.kt"
       - "TradeManager.kt"
+      - "AnalysisEngine.kt"
       - "Models.kt"
       - "Models.kt."
       - "Structure.kt"
@@ -55,11 +56,11 @@ jobs:
           TARGET="app/src/main/java/com/cryptoradarpro/app"
           mkdir -p "$TARGET"
 
-          cp MainActivity.kt "$TARGET/MainActivity.kt"
           cp MarketData.kt "$TARGET/MarketData.kt"
           cp ETPEngine.kt "$TARGET/ETPEngine.kt"
           cp Indicators.kt "$TARGET/Indicators.kt"
           cp TradeManager.kt "$TARGET/TradeManager.kt"
+          cp AnalysisEngine.kt "$TARGET/AnalysisEngine.kt"
 
           if [ -f "Models.kt." ]; then
             cp "Models.kt." "$TARGET/Models.kt"

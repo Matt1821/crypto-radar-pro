@@ -172,4 +172,24 @@ object MarketData {
 
         return JSONArray(request(url))
     }
+
+    fun getFuturesCandles(symbol: String, interval: String, limit: Int = 220): List<Candle> {
+        val raw = JSONArray(request("$FUTURES_URL/fapi/v1/klines?symbol=$symbol&interval=$interval&limit=$limit"))
+        val result = mutableListOf<Candle>()
+        val now = System.currentTimeMillis()
+        for (i in 0 until raw.length()) {
+            val item = raw.getJSONArray(i); val closeTime = item.getLong(6)
+            if (closeTime < now) result.add(Candle(item.getLong(0), item.getString(1).toDouble(),
+                item.getString(2).toDouble(), item.getString(3).toDouble(), item.getString(4).toDouble(),
+                item.getString(5).toDouble(), closeTime))
+        }
+        return result
+    }
+    fun getOpenInterestHistory(symbol: String): JSONArray =
+        JSONArray(request("$FUTURES_URL/futures/data/openInterestHist?symbol=$symbol&period=1h&limit=6"))
+    fun getTopTraderRatio(symbol: String): JSONArray =
+        JSONArray(request("$FUTURES_URL/futures/data/topLongShortAccountRatio?symbol=$symbol&period=1h&limit=2"))
+    fun getTakerRatio(symbol: String): JSONArray =
+        JSONArray(request("$FUTURES_URL/futures/data/takerlongshortRatio?symbol=$symbol&period=1h&limit=2"))
+
 }
