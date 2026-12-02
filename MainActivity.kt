@@ -241,22 +241,21 @@ fun RadarApp() {
                             .verticalScroll(rememberScrollState())
                     ) {
                         matchingPairs.forEach { pair ->
-                            Surface(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        symbol = pair.symbol
-                                        pairSearch = pair.displayName
-                                        direction = null
-                                        savedMessage = ""
-                                    },
-                                color = panelColor
+                            TextButton(
+                                onClick = {
+                                    symbol = pair.symbol
+                                    pairSearch = pair.displayName
+                                    direction = null
+                                    savedMessage = ""
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                contentPadding = PaddingValues(
+                                    horizontal = 12.dp,
+                                    vertical = 10.dp
+                                )
                             ) {
                                 Column(
-                                    modifier = Modifier.padding(
-                                        horizontal = 12.dp,
-                                        vertical = 10.dp
-                                    )
+                                    modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Text(
                                         pair.displayName,
