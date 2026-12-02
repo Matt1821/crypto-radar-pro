@@ -216,13 +216,13 @@ fun RadarApp() {
                 fontWeight = FontWeight.Bold
             )
 
-            Box(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
                 OutlinedTextField(
                     value = pairSearch,
-                    onValueChange = {
-                        pairSearch = it
-                        pairMenuExpanded = true
-                    },
+                    onValueChange = { pairSearch = it },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
                     label = { Text("Buscar moneda o par de Binance") },
@@ -232,45 +232,53 @@ fun RadarApp() {
                     }
                 )
 
-                DropdownMenu(
-                    expanded = pairMenuExpanded,
-                    onDismissRequest = { pairMenuExpanded = false },
-                    modifier = Modifier.heightIn(max = 360.dp)
-                ) {
-                    matchingPairs.forEach { pair ->
-                        DropdownMenuItem(
-                            text = {
-                                Column {
+                if (pairSearch.isNotBlank() && !pairCatalogLoading) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 280.dp)
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        matchingPairs.forEach { pair ->
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        symbol = pair.symbol
+                                        pairSearch = pair.displayName
+                                        direction = null
+                                        savedMessage = ""
+                                    },
+                                color = panelColor
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(
+                                        horizontal = 12.dp,
+                                        vertical = 10.dp
+                                    )
+                                ) {
                                     Text(
                                         pair.displayName,
+                                        color = Color.White,
                                         fontWeight = FontWeight.Bold
                                     )
                                     Text(
                                         pair.symbol,
-                                        color = Color.Gray,
+                                        color = Color.LightGray,
                                         style = MaterialTheme.typography.bodySmall
                                     )
                                 }
-                            },
-                            onClick = {
-                                symbol = pair.symbol
-                                pairSearch = pair.displayName
-                                pairMenuExpanded = false
-                                direction = null
-                                savedMessage = ""
                             }
-                        )
-                    }
+                            Divider(color = Color.DarkGray)
+                        }
 
-                    if (!pairCatalogLoading &&
-                        pairSearch.isNotBlank() &&
-                        matchingPairs.isEmpty()
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text("Sin resultados en Binance") },
-                            onClick = { pairMenuExpanded = false },
-                            enabled = false
-                        )
+                        if (matchingPairs.isEmpty()) {
+                            Text(
+                                "Sin resultados en Binance",
+                                color = Color.Gray,
+                                modifier = Modifier.padding(12.dp)
+                            )
+                        }
                     }
                 }
             }
