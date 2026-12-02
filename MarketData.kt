@@ -47,7 +47,7 @@ object MarketData {
         return pairs.sortedWith(compareBy<SpotPair> { it.baseAsset }.thenBy { it.quoteAsset }).also { cachedSpotPairs = it }
     }
 
-    fun connectPriceStream(symbol: String, onPrice: (Double) -> Unit, onStatus: (Boolean) -> Unit) {
+    fun connectPriceStream(symbol: String, onPrice: (Double) -> Unit, onStatus: (Boolean) -> Unit, onError: (String) -> Unit = {}) {
         disconnectPriceStream()
         val generation = streamGeneration
         reconnectThread = java.util.concurrent.Executors.newScheduledThreadPool(2)
@@ -60,15 +60,15 @@ object MarketData {
                     if (latestPrice != null && latestPrice > 0.0 && generation == streamGeneration) {
                         onPrice(latestPrice)
                     }
-                } catch (_: Exception) {
-                    // El WebSocket sigue funcionando como fuente principal.
+                } catch (e: Exception) {
+                    onError("REST $symbol: ${e.message ?: "falló la consulta"}")
                 }
             }
         }, 0, 5, TimeUnit.SECONDS)
-        connectPriceStreamInternal(symbol, generation, onPrice, onStatus)
+        connectPriceStreamInternal(symbol, generation, onPrice, onStatus, onError)
     }
 
-    private fun connectPriceStreamInternal(symbol: String, generation: Int, onPrice: (Double) -> Unit, onStatus: (Boolean) -> Unit) {
+    private fun connectPriceStreamInternal(symbol: String, generation: Int, onPrice: (Double) -> Unit, onStatus: (Boolean) -> Unit, onError: (String) -> Unit) {
         if (generation != streamGeneration) return
         val url = "wss://stream.binance.com:443/ws/" + symbol.lowercase() + "@ticker"
         val request = Request.Builder().url(url).build()
@@ -85,18 +85,20 @@ object MarketData {
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                 if (generation != streamGeneration) return
                 onStatus(false)
-                scheduleReconnect(symbol, generation, onPrice, onStatus)
+                onError("WebSocket $symbol: ${t.message ?: "conexión fallida"}")
+                scheduleReconnect(symbol, generation, onPrice, onStatus, onError)
             }
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
                 if (generation != streamGeneration) return
                 onStatus(false)
-                scheduleReconnect(symbol, generation, onPrice, onStatus)
+                onError("WebSocket $symbol: conexión cerrada ($code)")
+                scheduleReconnect(symbol, generation, onPrice, onStatus, onError)
             }
         })
     }
 
-    private fun scheduleReconnect(symbol: String, generation: Int, onPrice: (Double) -> Unit, onStatus: (Boolean) -> Unit) {
-        try { reconnectThread?.schedule({ connectPriceStreamInternal(symbol, generation, onPrice, onStatus) }, 3, TimeUnit.SECONDS) } catch (_: Exception) { }
+    private fun scheduleReconnect(symbol: String, generation: Int, onPrice: (Double) -> Unit, onStatus: (Boolean) -> Unit, onError: (String) -> Unit) {
+        try { reconnectThread?.schedule({ connectPriceStreamInternal(symbol, generation, onPrice, onStatus, onError) }, 3, TimeUnit.SECONDS) } catch (_: Exception) { }
     }
 
     fun disconnectPriceStream() {
