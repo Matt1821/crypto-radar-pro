@@ -50,19 +50,37 @@ object MarketData {
     fun connectPriceStream(symbol: String, onPrice: (Double) -> Unit, onStatus: (Boolean) -> Unit) {
         disconnectPriceStream()
         val generation = streamGeneration
-        reconnectThread = java.util.concurrent.Executors.newSingleThreadScheduledExecutor()
+        reconnectThread = java.util.concurrent.Executors.newScheduledThreadPool(2)
+        // Respaldo REST: mantiene el precio visible aunque el WebSocket no entregue operaciones.
+        reconnectThread?.scheduleAtFixedRate({
+            if (generation == streamGeneration) {
+                try {
+                    val ticker = JSONObject(request("$BASE_URL/api/v3/ticker/price?symbol=$symbol"))
+                    val latestPrice = ticker.optString("price").toDoubleOrNull()
+                    if (latestPrice != null && latestPrice > 0.0 && generation == streamGeneration) {
+                        onPrice(latestPrice)
+                    }
+                } catch (_: Exception) {
+                    // El WebSocket sigue funcionando como fuente principal.
+                }
+            }
+        }, 0, 5, TimeUnit.SECONDS)
         connectPriceStreamInternal(symbol, generation, onPrice, onStatus)
     }
 
     private fun connectPriceStreamInternal(symbol: String, generation: Int, onPrice: (Double) -> Unit, onStatus: (Boolean) -> Unit) {
         if (generation != streamGeneration) return
-        val url = "wss://stream.binance.com:443/ws/" + symbol.lowercase() + "@trade"
+        val url = "wss://stream.binance.com:443/ws/" + symbol.lowercase() + "@ticker"
         val request = Request.Builder().url(url).build()
         priceSocket = webSocketClient.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) { if (generation == streamGeneration) onStatus(true) }
             override fun onMessage(webSocket: WebSocket, text: String) {
                 if (generation != streamGeneration) return
-                try { onPrice(JSONObject(text).getString("p").toDouble()) } catch (_: Exception) { }
+                try {
+                    val ticker = JSONObject(text)
+                    val latestPrice = ticker.optString("c").toDoubleOrNull()
+                    if (latestPrice != null && latestPrice > 0.0) onPrice(latestPrice)
+                } catch (_: Exception) { }
             }
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                 if (generation != streamGeneration) return
