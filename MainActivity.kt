@@ -6,6 +6,7 @@ import android.os.Handler
 import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -48,16 +49,50 @@ fun RadarApp() {
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
 
     var symbol by remember { mutableStateOf("BTCUSDT") }
+    var pairSearch by remember { mutableStateOf("BTC/USDT") }
+    var pairMenuExpanded by remember { mutableStateOf(false) }
+    var spotPairs by remember { mutableStateOf<List<SpotPair>>(emptyList()) }
+    var pairCatalogLoading by remember { mutableStateOf(true) }
+    var pairCatalogError by remember { mutableStateOf("") }
     var price by remember { mutableStateOf(0.0) }
     var direction by remember { mutableStateOf<DirectionReport?>(null) }
     var loading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf("") }
     var streamConnected by remember { mutableStateOf(false) }
+    var priceError by remember { mutableStateOf("") }
     var refreshKey by remember { mutableIntStateOf(0) }
     var savedMessage by remember { mutableStateOf("") }
 
     var savedTrades by remember {
         mutableStateOf<List<SavedTrade>>(emptyList())
+    }
+
+    // Descargar una sola vez el catálogo Spot de Binance.
+    LaunchedEffect(Unit) {
+        pairCatalogLoading = true
+        try {
+            spotPairs = withContext(Dispatchers.IO) {
+                MarketData.getSpotPairs()
+            }
+            pairCatalogError = ""
+        } catch (e: Exception) {
+            pairCatalogError = e.message ?: "No se pudo cargar Binance"
+        } finally {
+            pairCatalogLoading = false
+        }
+    }
+
+    val matchingPairs = remember(spotPairs, pairSearch) {
+        val query = pairSearch.uppercase(Locale.ROOT)
+            .replace("/", "")
+            .replace(" ", "")
+            .trim()
+        if (query.isBlank()) emptyList()
+        else spotPairs.filter { pair ->
+            pair.symbol.contains(query) ||
+                pair.baseAsset.contains(query) ||
+                pair.quoteAsset.contains(query)
+        }.take(30)
     }
 
     // Cargar exclusivamente las operaciones guardadas por el usuario.
@@ -74,6 +109,7 @@ fun RadarApp() {
     // Precio en vivo de Binance.
     DisposableEffect(symbol) {
         streamConnected = false
+        priceError = ""
         price = 0.0
 
         MarketData.connectPriceStream(
@@ -87,6 +123,9 @@ fun RadarApp() {
                 mainHandler.post {
                     streamConnected = connected
                 }
+            },
+            onError = { message ->
+                mainHandler.post { priceError = message }
             }
         )
 
@@ -177,25 +216,88 @@ fun RadarApp() {
                 color = Color.LightGray
             )
 
-            Row(
+            Text(
+                "BUSCADOR DE PARES SPOT",
+                color = cyanColor,
+                fontWeight = FontWeight.Bold
+            )
+
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                listOf("BTCUSDT", "WLDUSDT", "DEXEUSDT").forEach { coin ->
-                    FilterChip(
-                        selected = symbol == coin,
-                        onClick = {
-                            if (symbol != coin) {
-                                symbol = coin
-                                direction = null
-                                savedMessage = ""
+                OutlinedTextField(
+                    value = pairSearch,
+                    onValueChange = { pairSearch = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text("Buscar moneda o par de Binance") },
+                    placeholder = { Text("Ej.: WLD/BTC o DEXE/USDT") },
+                    supportingText = {
+                        Text("Se buscan todos los pares Spot activos, no solo USDT")
+                    }
+                )
+
+                if (pairSearch.isNotBlank() && !pairCatalogLoading) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 280.dp)
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        matchingPairs.forEach { pair ->
+                            TextButton(
+                                onClick = {
+                                    symbol = pair.symbol
+                                    pairSearch = pair.displayName
+                                    direction = null
+                                    savedMessage = ""
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                contentPadding = PaddingValues(
+                                    horizontal = 12.dp,
+                                    vertical = 10.dp
+                                )
+                            ) {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        pair.displayName,
+                                        color = Color.White,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        pair.symbol,
+                                        color = Color.LightGray,
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                }
                             }
-                        },
-                        label = {
-                            Text(coin.removeSuffix("USDT"))
+                            Divider(color = Color.DarkGray)
                         }
-                    )
+
+                        if (matchingPairs.isEmpty()) {
+                            Text(
+                                "Sin resultados en Binance",
+                                color = Color.Gray,
+                                modifier = Modifier.padding(12.dp)
+                            )
+                        }
+                    }
                 }
+            }
+
+            if (pairCatalogLoading) {
+                Text("Cargando catálogo de Binance…", color = Color.Gray)
+            } else if (pairCatalogError.isNotBlank()) {
+                Text(pairCatalogError, color = redColor)
+            } else {
+                Text(
+                    "${spotPairs.size} pares Spot activos disponibles · Seleccionado: $symbol",
+                    color = Color.Gray,
+                    style = MaterialTheme.typography.bodySmall
+                )
             }
 
             Row(
@@ -219,6 +321,10 @@ fun RadarApp() {
                 LinearProgressIndicator(
                     modifier = Modifier.fillMaxWidth()
                 )
+            }
+
+            if (priceError.isNotBlank()) {
+                Text(priceError, color = redColor, style = MaterialTheme.typography.bodySmall)
             }
 
             if (errorMessage.isNotBlank()) {

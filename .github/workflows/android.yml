@@ -3,6 +3,9 @@ name: CRYPTO RADAR PRO - Android APK
 
 on:
   workflow_dispatch:
+  pull_request:
+    branches:
+      - main
   push:
     paths:
       - "CRYPTO_RADAR_PRO_ANDROID_PROTOTIPO.zip"
