@@ -59,6 +59,7 @@ fun RadarApp() {
     var loading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf("") }
     var streamConnected by remember { mutableStateOf(false) }
+    var priceError by remember { mutableStateOf("") }
     var refreshKey by remember { mutableIntStateOf(0) }
     var savedMessage by remember { mutableStateOf("") }
 
@@ -108,6 +109,7 @@ fun RadarApp() {
     // Precio en vivo de Binance.
     DisposableEffect(symbol) {
         streamConnected = false
+        priceError = ""
         price = 0.0
 
         MarketData.connectPriceStream(
@@ -121,6 +123,9 @@ fun RadarApp() {
                 mainHandler.post {
                     streamConnected = connected
                 }
+            },
+            onError = { message ->
+                mainHandler.post { priceError = message }
             }
         )
 
@@ -316,6 +321,10 @@ fun RadarApp() {
                 LinearProgressIndicator(
                     modifier = Modifier.fillMaxWidth()
                 )
+            }
+
+            if (priceError.isNotBlank()) {
+                Text(priceError, color = redColor, style = MaterialTheme.typography.bodySmall)
             }
 
             if (errorMessage.isNotBlank()) {
